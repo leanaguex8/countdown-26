@@ -2,8 +2,7 @@
   "private": true,
   "sequence": {
     "content": "3",
-    "author": "Sample",
-    "disabled": true
+    "author": "Sample"
   },
   "scripts": {
     "dev": "npm --prefix ../.. run dev"
