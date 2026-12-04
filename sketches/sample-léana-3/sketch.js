@@ -37,6 +37,19 @@ const feuille3 = creerImage("./assets/feuille3.svg") // la feuille avec le "3" (
 
 const sonPapier = new Audio(new URL("./assets/toilettepaper.mp3", document.baseURI).href)
 const sonRip = new Audio(new URL("./assets/rip.mp3", document.baseURI).href)
+const contexteAudio = new AudioContext()
+const gainSonRip = contexteAudio.createGain()
+gainSonRip.gain.value = 1.2
+contexteAudio.createMediaElementSource(sonRip).connect(gainSonRip)
+gainSonRip.connect(contexteAudio.destination)
+
+function activeContexteAudio() {
+  if (contexteAudio.state === "suspended") {
+    contexteAudio.resume().catch(erreur => {
+      console.error("Impossible d'activer le son du papier déchiré", erreur)
+    })
+  }
+}
 
 
 //réglages du rouleau de pq ///////////////////////////////////
@@ -53,7 +66,8 @@ const RAYON_TUBE = 75         // rayon du tube en carton (rouleau fini)
 // les variables ///////////////////////////////////
 
 // --- le jeu ---
-let enJeu = false      // false = écran blanc qui attend le premier clic
+const sketchDansSequence = window.self !== window.top
+let enJeu = !sketchDansSequence // le sketch actif accepte les interactions dès son activation
 let echelle = 1        
 let dernierTemps = 0   // sert à aller à la même vitesse sur tous les écrans 
 
@@ -69,12 +83,22 @@ let bloque = false     // true quand on est arrêté sur la feuille avec le "3"
 // --- les sons (pour ne pas les rejouer 60 fois par seconde) ---
 let sonPapierJoue = false // true = le son a déjà démarré pendant ce tirage
 let sonRipJoue = false
+let finishEnvoye = false
 
 // --- le fondu blanc ---
 let blanc = 1          // 1 = écran tout blanc, 0 = on voit la scène
-let cibleBlanc = 1     // vers quoi on va : 1 = vers le blanc, 0 = vers la scène
+let cibleBlanc = sketchDansSequence ? 1 : 0
 let attenteFondu = false // true quand le fondu final est déjà programmé
 let motifCarreaux = null
+
+if (sketchDansSequence) {
+  window.addEventListener("message", (event) => {
+    if (event.source === window.parent && event.data === "started") {
+      cibleBlanc = 0
+      enJeu = true
+    }
+  })
+}
 
 // taille de l'écran///////////////////////////////////
 
@@ -123,16 +147,15 @@ function deroule(d) {
 
 // On clique ou on pose le doigt
 function clic(e) {
-  // Tout premier clic : on lance le fondu vers le décor
   if (enJeu === false) {
-    enJeu = true
-    cibleBlanc = 0
     return
   }
 
+  activeContexteAudio()
   // Sinon : on commence à tirer le papier
   dernierY = e.clientY
   bloque = false
+  canvas.setPointerCapture(e.pointerId)
 }
 
 // La souris (ou le doigt) bouge
@@ -161,6 +184,7 @@ function molette(e) {
     return
   }
 
+  activeContexteAudio()
   deroule(e.deltaY)
 
   // 300 ms sans molette : on débloque le papier
@@ -308,18 +332,20 @@ function gererLaFin() {
   if (attenteFondu === false && (horsEcran || toutEstTombe)) {
     attenteFondu = true
     setTimeout(function () { cibleBlanc = 1
-      finish()
+      
      }, delaiAvantFondu)
   }
 }
 
 // ÉTAPE 4 : le fondu blanc, par-dessus tout
-function dessinerLeFondu() {
-  const vitesseDuFondu = 0.05 // plus le chiffre est grand, plus le fondu est rapide* 1.3
+function dessinerLeFondu(facteur) {
+  const vitesseParImage = cibleBlanc === 0 ? 0.065 : 0.095
+  const vitesseDuFondu = 1 - Math.pow(1 - vitesseParImage, facteur)
 
-  // à chaque image, "blanc" parcourt 5 % de la distance qui le sépare de "cibleBlanc"
-  // (donc le fondu est rapide au début, et ralentit doucement à la fin)
+  // Le blanc se rapproche progressivement de sa cible.
   blanc = blanc + (cibleBlanc - blanc) * vitesseDuFondu
+  const fonduTermine = attenteFondu && cibleBlanc === 1 && blanc >= 0.99
+  if (fonduTermine) blanc = 1
 
   // on dessine le voile blanc par-dessus tout (globalAlpha = sa transparence)
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -327,16 +353,22 @@ function dessinerLeFondu() {
   ctx.fillStyle = "white"
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.globalAlpha = 1
+
+  if (fonduTermine && !finishEnvoye) {
+    finishEnvoye = true
+    finish()
+  }
 }
 
 // Les 4 étapes, répétées à chaque image
 function animation(temps) {
+  if (finishEnvoye) return
   requestAnimationFrame(animation) // on programme déjà l'image suivante
 
   // "facteur" = combien d'images de 1/60 seconde se sont écoulées depuis la dernière image.
   // Sur un écran à 60 images par seconde il vaut 1, sur un écran à 120 il vaut 0.5.
   // Comme ça le papier tombe à la même vitesse sur tous les écrans.
-  let facteur = (temps - dernierTemps) / 1000 * 60
+  let facteur = dernierTemps === 0 ? 1 : (temps - dernierTemps) / 1000 * 60
   if (facteur > 6) {
     facteur = 6 // pas de grand saut si l'onglet était en pause
   }
@@ -345,7 +377,7 @@ function animation(temps) {
   faireTomberLePapier(facteur)
   dessiner()
   gererLaFin()
-  dessinerLeFondu()
+  dessinerLeFondu(facteur)
 }
 
 

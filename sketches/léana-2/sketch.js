@@ -1,3 +1,8 @@
+import { createEngine } from "countdown-engine"
+import { Spring } from "countdown-utils"
+
+const { renderer, input, math, run, finish, } = createEngine()
+
 // le canvas ///////////////////////////////////
 
 const canvas = document.querySelector("canvas")
@@ -6,7 +11,20 @@ const ctx = canvas.getContext("2d") // ctx = le pinceau
 // le fondu ///////////////////////////////////
 
 let blanc = 1 // 1 = tout blanc, 0 = on voit le décor
-let versBlanc = 1 // 1 = on va vers le blanc, 0 = vers le décor
+const sketchDansSequence = window.self !== window.top
+let versBlanc = sketchDansSequence ? 1 : 0
+let introTerminee = false
+let fonduFinalLance = false
+let finishEnvoye = false
+let dernierTempsAnimation = 0
+
+if (sketchDansSequence) {
+  window.addEventListener("message", (event) => {
+    if (event.source === window.parent && event.data === "started") {
+      versBlanc = 0
+    }
+  })
+}
 
 // les images ///////////////////////////////////
 
@@ -42,10 +60,15 @@ tube5.src = new URL("./tube_5.svg", import.meta.url).href
 // le son du dentifrice
 const son = new Audio(new URL("./freesound_community-slime-2-30099.mp3", import.meta.url).href)
 son.loop = true
+const contexteAudio = new AudioContext()
+const gainSon = contexteAudio.createGain()
+gainSon.gain.value = 1.2
+contexteAudio.createMediaElementSource(son).connect(gainSon)
+gainSon.connect(contexteAudio.destination)
 
 // le petit son au début
 const sonDebut = new Audio(new URL("./freesound_community-cartoon-splat-6086.mp3", import.meta.url).href)
-sonDebut.volume = 0.5
+sonDebut.volume = 0.65
 
 
 // la souris et les clics ///////////////////////////////////
@@ -60,13 +83,13 @@ function bougeSouris(e) {
 }
 
 function clic(e) {
-  bougeSouris(e)
-
-  // tout premier clic : on lance le fondu vers le décor
-  if (versBlanc === 1 && imageDuTube === 0 && !tubeAttrape) {
-    versBlanc = 0
-    return
+  if (!introTerminee) return
+  if (contexteAudio.state === "suspended") {
+    contexteAudio.resume().catch(erreur => {
+      console.error("Impossible d'activer les sons du dentifrice", erreur)
+    })
   }
+  bougeSouris(e)
 
   if (tubeAttrape === false) {
     // 1er clic : si on clique sur le tube, on l'attrape
@@ -101,7 +124,7 @@ const vitesseDuBout = 0.1
 
 // réglages du 2
 const deuxX = 0.6    
-const deuxY = 0.3        
+const deuxY = 0.31       
 const deuxTaille = 0.8
 const deuxEpaisseur = 30
 
@@ -141,8 +164,11 @@ function imageSuivante() {
     clearInterval(minuteur)
     son.pause()
     son.currentTime = 0
-    // 4 secondes après, fondu vers le blanc
-    setTimeout(function () { versBlanc = 1 },4000)
+    // 1,5 seconde après, fondu vers le blanc
+    setTimeout(function () {
+      fonduFinalLance = true
+      versBlanc = 1
+    }, 1500)
   }
 }
 
@@ -164,7 +190,9 @@ function ajusteLaTaille() {
 
 // l'animation ///////////////////////////////////
 
-function animation() {
+function animation(temps) {
+  const facteur = dernierTempsAnimation === 0 ? 1 : Math.min((temps - dernierTempsAnimation) / 1000 * 60, 6)
+  dernierTempsAnimation = temps
 
   // ----- le décor -----
   ctx.drawImage(fond, 0, 0, canvas.width, canvas.height)
@@ -273,13 +301,21 @@ function animation() {
 
   // ----- le fondu blanc -----
   // le blanc se rapproche un peu de sa cible à chaque image
-  blanc = blanc + (versBlanc - blanc) * 0.02
+  const vitesseParImage = introTerminee ? 0.095 : 0.065
+  const vitesseDuFondu = 1 - Math.pow(1 - vitesseParImage, facteur)
+  blanc = blanc + (versBlanc - blanc) * vitesseDuFondu
+  if (!introTerminee && blanc <= 0.01) introTerminee = true
+  if (!finishEnvoye && fonduFinalLance && blanc >= 0.99) {
+    blanc = 1
+    finishEnvoye = true
+    finish()
+  }
   ctx.globalAlpha = blanc
   ctx.fillStyle = "white"
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.globalAlpha = 1
 
-  requestAnimationFrame(animation) // recommence à la prochaine image
+  if (!finishEnvoye) requestAnimationFrame(animation) // recommence à la prochaine image
 }
 
 
@@ -291,4 +327,4 @@ window.addEventListener("resize", ajusteLaTaille)
 canvas.addEventListener("click", clic)
 
 ajusteLaTaille()
-animation()
+requestAnimationFrame(animation)
