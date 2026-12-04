@@ -39,9 +39,9 @@ salleDeBainImage.src = new URL("./salle_de_bain_decor.svg", import.meta.url).hre
 
 const imageApresCrash = new Image()
 imageApresCrash.src = new URL("./salle de bain en desous desouus.svg", import.meta.url).href
-const zoomImageFin = 1.185
-const decalageImageFinX = 50
-const decalageImageFinY = 0
+const zoomImageFin = 1.2     // 1 = remplit juste l'écran
+const decalageImageFinX = 0  // 0.02 = 2 % vers la droite
+const decalageImageFinY = 0  // 0.02 = 2 % vers le bas
 
 // Le papier toilette seul (même viewBox que le décor), dessiné et animé en code
 const urlPQ = new URL("./salle_de_bain_pq.svg", import.meta.url).href
@@ -1415,7 +1415,8 @@ function dessineImageApresCrash(temps) {
   ctx.fillStyle = "white"
   ctx.fillRect(0, 0, largeurEcran, hauteurEcran)
 
-  const echelle = Math.min(
+  // l'image remplit tout l'écran sans se déformer
+  const echelle = Math.max(
     largeurEcran / imageApresCrash.naturalWidth,
     hauteurEcran / imageApresCrash.naturalHeight
   ) * zoomImageFin
@@ -1423,8 +1424,8 @@ function dessineImageApresCrash(temps) {
   const hauteur = imageApresCrash.naturalHeight * echelle
   ctx.drawImage(
     imageApresCrash,
-    (largeurEcran - largeur) / 2 + decalageImageFinX,
-    (hauteurEcran - hauteur) / 2 + decalageImageFinY,
+    (largeurEcran - largeur) / 2 + decalageImageFinX * largeurEcran,
+    (hauteurEcran - hauteur) / 2 + decalageImageFinY * hauteurEcran,
     largeur,
     hauteur
   )
