@@ -20,6 +20,7 @@ canvasLimitesBulles.height = HAUTEUR
 const ctxLimitesBulles = canvasLimitesBulles.getContext("2d", { willReadFrequently: true })
 const limitesImagesBulles = new WeakMap()
 
+// Trouve le rectangle qui entoure ce qui est dessiné dans une image
 function obtenirLimitesBulle(image) {
   if (limitesImagesBulles.has(image)) {
     return limitesImagesBulles.get(image)
@@ -33,17 +34,26 @@ function obtenirLimitesBulle(image) {
   const pixels = ctxLimitesBulles.getImageData(0, 0, LARGEUR, HAUTEUR).data
   let gauche = LARGEUR
   let droite = -1
+  let haut = HAUTEUR
+  let bas = -1
 
   for (let y = 0; y < HAUTEUR; y++) {
     for (let x = 0; x < LARGEUR; x++) {
       if (pixels[(y * LARGEUR + x) * 4 + 3] > 0) {
         gauche = Math.min(gauche, x)
         droite = Math.max(droite, x)
+        haut = Math.min(haut, y)
+        bas = Math.max(bas, y)
       }
     }
   }
 
-  const limites = droite < gauche ? null : { gauche, largeur: droite - gauche + 1 }
+  const limites = droite < gauche ? null : {
+    gauche,
+    largeur: droite - gauche + 1,
+    haut,
+    hauteur: bas - haut + 1,
+  }
   limitesImagesBulles.set(image, limites)
   return limites
 }
@@ -53,7 +63,7 @@ const LARGEUR_GOUTTE = 16
 const HAUTEUR_GOUTTE = 22
 
 
-// les imges ///////////////////////////////////	
+// les imges ///////////////////////////////////
 
 // Petite fonction pour charger une image sans répéter le même code
 function creerImage(chemin) {
@@ -73,7 +83,7 @@ const tubePresse = creerImage("./produit_frame2.svg")
 const goutte1 = creerImage("./goutte_1.svg")
 const goutte2 = creerImage("./goutte_2.svg")
 
-// Les 51 images de l'animation des bulles 
+// Les 51 images de l'animation des bulles
 const framesBulles = []
 for (let i = 1; i <= 51; i++) {
   const numero = String(i).padStart(2, "0") // 1 devient "01"
@@ -96,34 +106,23 @@ for (let i = 65; i <= 71; i++) {
   bullesFinales.push(creerImage("./bulles posi fin/bulle_" + numero + ".svg"))
 }
 
-const imageBulleMarge = bullesFinales[bullesFinales.length - 7]
-const bullesMarges = [
-  { positionX: 0.03, positionY: 0.05, facteurTaille: 0.13 },
-  { positionX: 0.13, positionY: 0.18, facteurTaille: 0.15 },
-  { positionX: 0.075, positionY: 0.42, facteurTaille: 0.14 },
-  { positionX: 0.055, positionY: 0.67, facteurTaille: 0.13 },
-  { positionX: 0.08, positionY: 0.88, facteurTaille: 0.17 },
-  { positionX: 0.90, positionY: 0.10, facteurTaille: 0.17 },
-  { positionX: 0.965, positionY: 0.27, facteurTaille: 0.16 },
-  { positionX: 0.855, positionY: 0.35, facteurTaille: 0.09 },
-  { positionX: 0.94, positionY: 0.50, facteurTaille: 0.11 },
-  { positionX: 0.97, positionY: 0.72, facteurTaille: 0.13 },
-  { positionX: 0.94, positionY: 0.91, facteurTaille: 0.17 },
-  { positionX: 0.025, positionY: 0.30, facteurTaille: 0.11 },
-  { positionX: 0.08, positionY: 0.77, facteurTaille: 0.11 },
-  { positionX: 0.98, positionY: 0.40, facteurTaille: 0.11 },
-  { positionX: 0.87, positionY: 0.62, facteurTaille: 0.10 },
-].map((bulle) => ({ ...bulle, image: imageBulleMarge, x: 0, y: 0, taille: 0, visible: true }))
+// Les grosses bulles dessinées par le code (créées plus bas)
+const grossesBulles = []
 
 
-// les sons ///////////////////////////////////	
+// les sons ///////////////////////////////////
 
 const sonTube = new Audio(new URL("./tube.mp3", import.meta.url).href)
 sonTube.volume = 0.25
 const sonBulle = new Audio(new URL("./pop.mp3", import.meta.url).href)
 
 
-//les reglages ///////////////////////////////////	
+//les reglages ///////////////////////////////////
+
+// --- les grosses bulles ---
+const TAILLE_BULLES = 1       // 1.2 = plus grosses, 0.8 = plus petites
+const EPAISSEUR_CONTOUR = 0.007
+const RAYON_EXPLOSION = 0.2   // plus grand = plus de voisines éclatent
 
 // --- le fondu blanc ---
 let blanc = 1      // 1 = écran tout blanc, 0 = on voit la scène
@@ -131,6 +130,7 @@ const sketchDansSequence = window.self !== window.top
 let cibleBlanc = sketchDansSequence ? 1 : 0
 let enJeu = !sketchDansSequence
 let fonduFinalLance = false
+let finProgrammee = false
 let finishEnvoye = false
 let dernierTempsAnimation = 0
 
@@ -185,6 +185,82 @@ function ajusteLaTaille() {
 }
 
 
+// les grosses bulles ///////////////////////////////////
+
+// Remplit tout l'écran avec des bulles rangées en grille un peu décalée
+function creerGrossesBulles() {
+  const petitCote = Math.min(canvas.width, canvas.height)
+  if (petitCote === 0 || grossesBulles.length > 0) return
+
+  const colonnes = Math.ceil(canvas.width / (petitCote * 0.23)) + 1
+  const lignes = Math.ceil(canvas.height / (petitCote * 0.23)) + 1
+
+  for (let ligne = 0; ligne < lignes; ligne++) {
+    for (let colonne = 0; colonne < colonnes; colonne++) {
+      const x = colonne / (colonnes - 1) + (Math.random() - 0.5) * 0.07
+      const y = ligne / (lignes - 1) + (Math.random() - 0.5) * 0.08
+      const positionX = Math.min(Math.max(x, 0), 1)
+      const positionY = Math.min(Math.max(y, 0), 1)
+
+      // Sur les côtés : plus grosses et devant les bulles du milieu
+      const surLeCote = Math.abs(positionX - 0.5) > 0.32
+
+      grossesBulles.push({
+        positionX,
+        positionY,
+        facteurTaille: surLeCote ? 0.30 + Math.random() * 0.09 : 0.24 + Math.random() * 0.10,
+        devant: surLeCote,
+        forme: Math.random() * 10,
+        x: 0,
+        y: 0,
+        taille: 0,
+        visible: true,
+      })
+    }
+  }
+
+  // On mélange pour que les bulles se chevauchent au hasard
+  grossesBulles.sort(() => Math.random() - 0.5)
+}
+
+// Dessine une grosse bulle
+function dessinerGrosseBulle(bulle) {
+  const rayon = bulle.taille / 2
+  const nombrePoints = 10
+  const points = []
+  for (let i = 0; i < nombrePoints; i++) {
+    const angle = (i / nombrePoints) * Math.PI * 2
+    const r = rayon * (1 + 0.03 * Math.sin(i * 2.7 + bulle.forme))
+    points.push({ x: bulle.x + Math.cos(angle) * r, y: bulle.y + Math.sin(angle) * r })
+  }
+
+  ctx.save()
+  ctx.fillStyle = "#d3e2f7"
+  ctx.strokeStyle = "#111111"
+  ctx.lineWidth = Math.min(canvas.width, canvas.height) * EPAISSEUR_CONTOUR
+  ctx.lineCap = "round"
+
+  // La forme de la bulle
+  ctx.beginPath()
+  const dernier = points[nombrePoints - 1]
+  ctx.moveTo((dernier.x + points[0].x) / 2, (dernier.y + points[0].y) / 2)
+  for (let i = 0; i < nombrePoints; i++) {
+    const p = points[i]
+    const suivant = points[(i + 1) % nombrePoints]
+    ctx.quadraticCurveTo(p.x, p.y, (p.x + suivant.x) / 2, (p.y + suivant.y) / 2)
+  }
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+
+  // Le reflet en haut à gauche
+  ctx.beginPath()
+  ctx.arc(bulle.x, bulle.y, rayon * 0.7, Math.PI * 1.08, Math.PI * 1.36)
+  ctx.stroke()
+  ctx.restore()
+}
+
+
 // la soursi ////////////////////////////////////
 
 function clic(e) {
@@ -232,7 +308,7 @@ function bougeSouris(e) {
 function presserLeTube() {
   const dureeTubePresse = 200 // temps (en ms) pendant lequel le tube reste écrasé
   const decalageGoutteX = 40
-  const decalageGoutteY = 37  
+  const decalageGoutteY = 37
 
   //  on attend qu'une goutte  ait fini
   if (goutteVisible === true) {
@@ -243,7 +319,7 @@ function presserLeTube() {
   sonTube.currentTime = 0
   sonTube.play()
 
-  // Anim tube et redressemnt et goutte 
+  // Anim tube et redressemnt et goutte
   setTimeout(function () {
     imageTube = tubeNormal
 
@@ -272,73 +348,64 @@ function toucheImage(image, x, y) {
 
 function eclaterBulles(e) {
   const nombreBullesQuiEclatent = 74
-  const sourceBulleMarge = { x: 253, y: 136, taille: 56 }
   const delaiAvantFondu = 3000       // attente (en ms) après la dernière bulle éclatée
-  let bulleEclatee = false           // est-ce qu'on a éclaté une bulle avec ce clic ?
-
-  for (let i = bullesMarges.length - 1; i >= 0; i--) {
-    const bulle = bullesMarges[i]
-    const gauche = bulle.x - bulle.taille / 2
-    const haut = bulle.y - bulle.taille / 2
-    if (
-      bulle.visible &&
-      e.clientX >= gauche &&
-      e.clientX <= gauche + bulle.taille &&
-      e.clientY >= haut &&
-      e.clientY <= haut + bulle.taille
-    ) {
-      const xSource = sourceBulleMarge.x + (e.clientX - gauche) / bulle.taille * sourceBulleMarge.taille
-      const ySource = sourceBulleMarge.y + (e.clientY - haut) / bulle.taille * sourceBulleMarge.taille
-      if (toucheImage(bulle.image, xSource, ySource)) {
-        sonBulle.currentTime = 0
-        sonBulle.play()
-        bulle.visible = false
-        bulleEclatee = true
-      }
-    }
-  }
+  const rayon = Math.min(canvas.width, canvas.height) * RAYON_EXPLOSION
 
   // Où est la souris dans l'image d'origine (680 x 430) ?
   const xImage = Math.floor((e.clientX - xBullesFinales) / echelleBullesFinales)
   const yImage = Math.floor((e.clientY - yBullesFinales) / echelleBullesFinales)
+  const dansImage = xImage >= 0 && xImage < LARGEUR && yImage >= 0 && yImage < HAUTEUR
 
-  if (xImage >= 0 && xImage < LARGEUR && yImage >= 0 && yImage < HAUTEUR) {
-    // On regarde chaque bulle
+  // 1) Est-ce qu'on a cliqué sur une bulle ?
+  const touchees = [] // les bulles du milieu qui sont sous la souris
+  if (dansImage) {
     for (let i = 0; i < bullesFinales.length; i++) {
       if (bullesVisibles[i] === true && toucheLaBulle(i, xImage, yImage)) {
-        sonBulle.currentTime = 0
-        sonBulle.play()
-
-        // Seules les premières bulles s'éclatent, les dernières sont fixes
-        if (i < nombreBullesQuiEclatent) {
-          bullesVisibles[i] = false
-          bulleEclatee = true
-        }
+        touchees.push(i)
       }
     }
   }
+  const surGrosseBulle = grossesBulles.some(
+    (bulle) => bulle.visible && Math.hypot(e.clientX - bulle.x, e.clientY - bulle.y) <= bulle.taille / 2
+  )
+  if (touchees.length === 0 && !surGrosseBulle) return
 
-  // On a éclaté une bulle : on regarde combien il en reste
-  if (bulleEclatee === true) {
-    let reste = 0
-    for (let i = 0; i < nombreBullesQuiEclatent; i++) {
-      if (bullesVisibles[i] === true) {
-        reste = reste + 1
-      }
-    }
-    for (const bulle of bullesMarges) {
-      if (bulle.visible) {
-        reste = reste + 1
-      }
-    }
+  sonBulle.currentTime = 0
+  sonBulle.play()
 
-    // Plus aucune bulle : fondu vers le blanc après quelques secondes
-    if (reste === 0 && !fonduFinalLance) {
-      setTimeout(function () {
-        fonduFinalLance = true
-        cibleBlanc = 1
-      }, delaiAvantFondu)
+  // 2) On éclate les grosses bulles sous la souris et leurs voisines
+  for (const bulle of grossesBulles) {
+    const distance = Math.hypot(e.clientX - bulle.x, e.clientY - bulle.y)
+    if (distance <= Math.max(rayon, bulle.taille / 2)) {
+      bulle.visible = false
     }
+  }
+
+  // 3) Pareil pour les bulles du milieu (les 7 dernières restent fixes)
+  for (let i = 0; i < nombreBullesQuiEclatent; i++) {
+    if (bullesVisibles[i] === false) continue
+    const limites = obtenirLimitesBulle(bullesFinales[i])
+    let voisine = false
+    if (limites !== null) {
+      const x = xBullesFinales + (limites.gauche + limites.largeur / 2) * echelleBullesFinales
+      const y = yBullesFinales + (limites.haut + limites.hauteur / 2) * echelleBullesFinales
+      voisine = Math.hypot(e.clientX - x, e.clientY - y) <= rayon
+    }
+    if (voisine || touchees.includes(i)) {
+      bullesVisibles[i] = false
+    }
+  }
+
+  // 4) Plus aucune bulle : fondu vers le blanc après quelques secondes
+  const resteMilieu = bullesVisibles.slice(0, nombreBullesQuiEclatent).includes(true)
+  const resteGrosses = grossesBulles.some((bulle) => bulle.visible)
+
+  if (!resteMilieu && !resteGrosses && !finProgrammee) {
+    finProgrammee = true
+    setTimeout(function () {
+      fonduFinalLance = true
+      cibleBlanc = 1
+    }, delaiAvantFondu)
   }
 }
 
@@ -347,7 +414,7 @@ function eclaterBulles(e) {
 
 // ÉTAPE 1 : la goutte tombe
 function faireTomberLaGoutte() {
-  const vitesseDeChute = 3     // de combien de pixels la goutte descend à chaque image
+  const vitesseDeChute = 6    // de combien de pixels la goutte descend à chaque image
   const bordGaucheDuBain = 115 // si la goutte est entre ces deux bords...
   const bordDroitDuBain = 565
   const hauteurDeLEau = 239    // ...et plus bas que cette hauteur elel est dans le bain
@@ -385,6 +452,7 @@ function faireTomberLaGoutte() {
     bullesFinies = true
     imageTube = tubeNormal
     tubeEnMain = false
+    creerGrossesBulles()
   }
 }
 
@@ -392,12 +460,12 @@ function faireTomberLaGoutte() {
 function calculerLesPositions() {
   const tubePoseX = 595              // où le tube est posé (dans l'image d'origine)
   const tubePoseY = 359
-  const frameGrosse = 30             
-  const premiereFrameCentree = 35    
-  const sortieBullesBain = 218       
-  const sortieBullesImage = 228      
-  const remonteeDuBain = 10          
-  const agrandissementBulles = 1.1   
+  const frameGrosse = 30
+  const premiereFrameCentree = 35
+  const sortieBullesBain = 218
+  const sortieBullesImage = 228
+  const remonteeDuBain = 10
+  const agrandissementBulles = 1.1
 
   // Le décor et les bulles REMPLISSENT l'écran (on prend la plus grande échelle).
   // Le bain et le tube TIENNENT dans l'écran (on prend la plus petite).
@@ -438,10 +506,11 @@ function calculerLesPositions() {
   )
   xBullesFinales = (canvas.width - LARGEUR * echelleBullesFinales) / 2
   yBullesFinales = (canvas.height - HAUTEUR * echelleBullesFinales) / 2
-  for (const bulle of bullesMarges) {
+
+  for (const bulle of grossesBulles) {
     bulle.x = canvas.width * bulle.positionX
     bulle.y = canvas.height * bulle.positionY
-    bulle.taille = Math.min(canvas.width, canvas.height) * bulle.facteurTaille
+    bulle.taille = Math.min(canvas.width, canvas.height) * bulle.facteurTaille * TAILLE_BULLES
   }
 
   if (frameBulles >= premiereFrameCentree) {
@@ -482,12 +551,12 @@ function dessiner(facteur) {
     dessinerImageScene(imageTube)
   }
 
-  // La goutte 
+  // La goutte
   if (goutteVisible === true) {
     const largeurGoutte = LARGEUR_GOUTTE * echelleScene
     const hauteurGoutte = HAUTEUR_GOUTTE * echelleScene
 
-    // La grosse goutte 
+    // La grosse goutte
     ctx.drawImage(
       goutte1,
       goutteX - largeurGoutte / 2, goutteY - hauteurGoutte / 2,
@@ -506,22 +575,26 @@ function dessiner(facteur) {
   // Le rebord avant du bain
   dessinerImageScene(rebordAvant)
 
-  // Le tube en main 
+  // Le tube en main
   if (tubeEnMain === true) {
     ctx.save()                              // on sauvegarde le pinceau
     ctx.translate(tubeX, tubeY)             // on se place sur le tube
-    ctx.rotate(angleDuTube * Math.PI / 180) // on le penche 
+    ctx.rotate(angleDuTube * Math.PI / 180) // on le penche
     ctx.drawImage(
       imageTube,
-      560, 304, 70, 110, 
-      -35 * echelleScene, -55 * echelleScene, 70 * echelleScene, 110 * echelleScene 
+      560, 304, 70, 110,
+      -35 * echelleScene, -55 * echelleScene, 70 * echelleScene, 110 * echelleScene
     )
-    ctx.restore()                           
+    ctx.restore()
   }
 
   // Les bulles, tout au-dessus
   if (bullesFinies === true) {
-    // Animation finie : on dessine les bulles 
+    // D'abord les grosses bulles du fond
+    for (const bulle of grossesBulles) {
+      if (bulle.visible && !bulle.devant) dessinerGrosseBulle(bulle)
+    }
+    // Puis les bulles du milieu
     for (let i = 0; i < bullesFinales.length; i++) {
       if (bullesVisibles[i] === true) {
         ctx.drawImage(
@@ -533,25 +606,16 @@ function dessiner(facteur) {
         )
       }
     }
-    for (const bulle of bullesMarges) {
-      if (bulle.visible) {
-        const sourceBulleMarge = 56
-        ctx.drawImage(
-          bulle.image,
-          253, 136, sourceBulleMarge, sourceBulleMarge,
-          bulle.x - bulle.taille / 2,
-          bulle.y - bulle.taille / 2,
-          bulle.taille,
-          bulle.taille
-        )
-      }
+    // Puis les grosses bulles des côtés, devant
+    for (const bulle of grossesBulles) {
+      if (bulle.visible && bulle.devant) dessinerGrosseBulle(bulle)
     }
   } else if (frameBulles > 0) {
     // Sinon : l'image actuelle de l'animation
     ctx.drawImage(framesBulles[frameBulles], xBulles, yBulles, LARGEUR * echelleBulles, HAUTEUR * echelleBulles)
   }
 
-  // Le fondu blanc 
+  // Le fondu blanc
   const vitesseParImage = cibleBlanc === 0 ? 0.065 : 0.095
   const vitesseDuFondu = 1 - Math.pow(1 - vitesseParImage, facteur)
   blanc += (cibleBlanc - blanc) * vitesseDuFondu
@@ -585,7 +649,7 @@ function animation(temps) {
   dessiner(facteur)
 }
 
-// wooooo ///////////////////////////////////////////	
+// wooooo ///////////////////////////////////////////
 
 window.addEventListener("resize", ajusteLaTaille)
 canvas.addEventListener("pointerdown", clic)
